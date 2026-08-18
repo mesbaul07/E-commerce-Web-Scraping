@@ -23,11 +23,11 @@ between requests to avoid overloading the server.
 
 | Column | Description |
 |---|---|
-| id | Row number |
 | name | Product title |
 | price | Current price (BDT) |
 | rating | Average rating score |
 | category | Category slug scraped from |
+| seller | Seller/shop name |
 | product_url | Link to the product page |
 
 ## Setup
@@ -72,4 +72,5 @@ accordingly.
   dataset or third-party pre-built scraper.
 - Please don't reduce the delay or run multiple instances in parallel —
   this project is for coursework, not load-testing Daraz's servers.
+# E-commerce-Web-Scraping
 # E-commerce-Web-Scraping
