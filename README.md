@@ -40,6 +40,7 @@ pip install -r requirements.txt
 
 ```bash
 python scraper.py --target 2000 --delay 1.0 --output data/daraz_products.csv
+python clean_data.py --input data/daraz_products.csv --output data/clean.csv
 ```
 
 Options:
