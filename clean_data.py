@@ -1,54 +1,83 @@
-"""
-  1. Read the raw CSV (the one scraper.py made)
-  2. Remove duplicate rows
-  3. Remove rows with no name or no price (broken rows)
-  4. Clean the "price" column -> turn "TK. 1,250" into just 1250 (a number)
-  5. Clean the "rating" column -> turn it into a number, or blank if missing
-  6. Remove extra spaces from text columns
-  7. Save the cleaned data to a new CSV file
-"""
-
 import argparse
 import re
 from pathlib import Path
-
 import pandas as pd
+
+BANGLA_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+
+
+def normalize_text(value):
+    if pd.isna(value):
+        return ""
+    return str(value).translate(BANGLA_DIGITS).strip()
 
 
 def clean_price(value):
-    if pd.isna(value):
+    text = normalize_text(value)
+    if not text:
         return None
 
-    text = str(value)
-    # Keep only digits and dots, throw away "TK.", "৳", commas, spaces, etc.
-    digits_only = re.sub(r"[^\d.]", "", text)
-
-    if digits_only == "":
-        return None
-
-    try:
-        return float(digits_only)
-    except ValueError:
-        return None
-
-
-def clean_rating(value):
-    """Turn a rating like "4.5" or "4.5 out of 5" into just the number 4.5."""
-    if pd.isna(value):
-        return None
-
-    text = str(value)
-    match = re.search(r"\d+(\.\d+)?", text)
+    match = re.search(r"\d+(?:,\d+)*(?:\.\d+)?", text)
     if match:
-        return float(match.group())
+        try:
+            return float(match.group().replace(",", ""))
+        except ValueError:
+            return None
     return None
 
 
+def clean_rating(value):
+    text = normalize_text(value)
+    if not text:
+        return None
+
+    match = re.search(r"\b\d+(?:\.\d+)?\b", text)
+    if match:
+        try:
+            val = float(match.group())
+            return val if 0 <= val <= 5 else None
+        except ValueError:
+            return None
+    return None
+
+
+def clean_int_count(value):
+    text = normalize_text(value).lower()
+    if not text:
+        return None
+
+    k_match = re.search(r"(\d+(?:\.\d+)?)\s*k\b", text)
+    if k_match:
+        try:
+            return int(float(k_match.group(1)) * 1000)
+        except ValueError:
+            return None
+
+    match = re.search(r"\d+(?:,\d+)*", text)
+    if match:
+        try:
+            return int(match.group().replace(",", ""))
+        except ValueError:
+            return None
+    return None
+
+
+def clean_discount_percent(value):
+    text = normalize_text(value)
+    if not text:
+        return None
+
+    match = re.search(r"(\d+(?:\.\d+)?)\s*%", text)
+    if match:
+        return float(match.group(1))
+
+    match = re.search(r"\d+(?:\.\d+)?", text)
+    return float(match.group()) if match else None
+
+
 def clean_text(value):
-    """Trim extra spaces and blank-ify missing text."""
-    if pd.isna(value):
-        return ""
-    return str(value).strip()
+    text = normalize_text(value)
+    return text if text else None
 
 
 def main():
@@ -60,32 +89,43 @@ def main():
     print("Reading:", args.input)
     df = pd.read_csv(args.input)
     print("Rows before cleaning:", len(df))
+    print("Columns before cleaning:", len(df.columns))
 
-    # --- Step 1: remove exact duplicate rows ---
     df = df.drop_duplicates()
 
-    # --- Step 2: remove duplicate products (same product_url appearing twice) ---
-    df = df.drop_duplicates(subset=["product_url"])
+    if "product_url" in df.columns:
+        df = df.drop_duplicates(subset=["product_url"])
 
-    # --- Step 3: clean up text columns (name, category, seller) ---
-    for column in ["name", "category", "seller"]:
+    for column in ["name", "brand", "category", "seller", "image_url"]:
         if column in df.columns:
             df[column] = df[column].apply(clean_text)
 
-    # --- Step 4: clean the price column into a proper number ---
-    df["price"] = df["price"].apply(clean_price)
+    for column in ["price", "original_price"]:
+        if column in df.columns:
+            df[column] = df[column].apply(clean_price)
 
-    # --- Step 5: clean the rating column into a proper number ---
-    df["rating"] = df["rating"].apply(clean_rating)
+    if "rating" in df.columns:
+        df["rating"] = df["rating"].apply(clean_rating)
 
-    # --- Step 6: drop rows that have no name or no price (they're useless) ---
-    df = df[df["name"] != ""]
-    df = df[df["price"].notna()]
+    if "discount_percent" in df.columns:
+        df["discount_percent"] = df["discount_percent"].apply(clean_discount_percent)
 
-    # --- Step 7: reset the row numbers so they go 0, 1, 2, 3... neatly ---
+    for column in ["review_count", "sold_count"]:
+        if column in df.columns:
+            df[column] = df[column].apply(clean_int_count)
+
+    if "name" in df.columns:
+        df = df[df["name"].notna() & (df["name"] != "")]
+    if "price" in df.columns:
+        df = df[df["price"].notna()]
+
+    # delete null column
+    df = df.dropna(axis=1, how="all")
+
     df = df.reset_index(drop=True)
 
     print("Rows after cleaning:", len(df))
+    print("Columns after cleaning:", len(df.columns))
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(args.output, index=False, encoding="utf-8-sig")

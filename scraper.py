@@ -44,8 +44,20 @@ HEADERS = {
     "Referer": BASE_DOMAIN + "/",
 }
 
-# Column names for the CSV file, in order.
-CSV_COLUMNS = ["name", "price", "rating", "category", "seller", "product_url"]
+# Column names for the CSV file, in order (sold_count removed).
+CSV_COLUMNS = [
+    "name",
+    "brand",
+    "price",
+    "original_price",
+    "discount_percent",
+    "rating",
+    "review_count",
+    "category",
+    "seller",
+    "image_url",
+    "product_url",
+]
 
 # PART 2: HELPER FUNCTIONS (each one does ONE small job)
 
@@ -73,17 +85,38 @@ def clean_up_link(link):
     return link
 
 
+def first_value(item, *possible_keys):
+    """
+    Try several possible key names for the same field (Daraz's JSON
+    doesn't always use the same key name) and return the first one that
+    actually has a value.
+    """
+    for key in possible_keys:
+        value = item.get(key)
+        if value not in (None, ""):
+            return str(value).strip()
+    return ""
+
+
 def turn_item_into_row(one_item, category_name):
     """Turn ONE raw product (messy JSON) into ONE clean CSV row."""
-    link = one_item.get("productUrl") or one_item.get("itemUrl") or ""
+    link = first_value(one_item, "productUrl", "itemUrl")
     link = clean_up_link(link)
 
+    image = first_value(one_item, "image", "imageUrl", "thumbnail")
+    image = clean_up_link(image) if image else ""
+
     return {
-        "name": (one_item.get("name") or "").strip(),
-        "price": (one_item.get("price") or one_item.get("priceShow") or "").strip(),
-        "rating": (one_item.get("ratingScore") or "").strip(),
+        "name": first_value(one_item, "name", "title"),
+        "brand": first_value(one_item, "brandName", "brand"),
+        "price": first_value(one_item, "price", "priceShow"),
+        "original_price": first_value(one_item, "originalPrice", "originalPriceShow", "priceShowOrigin"),
+        "discount_percent": first_value(one_item, "discount", "discountValue"),
+        "rating": first_value(one_item, "ratingScore", "rating"),
+        "review_count": first_value(one_item, "review", "reviewCount", "ratingCount"),
         "category": category_name,
-        "seller": (one_item.get("sellerName") or "").strip(),
+        "seller": first_value(one_item, "sellerName", "shopName"),
+        "image_url": image,
         "product_url": link,
     }
 
@@ -96,6 +129,32 @@ def pull_out_product_list(json_data):
 
 
 # PART 3: THE MAIN SCRAPING LOOP
+
+def dump_sample_json(category_name, output_path):
+    """
+    Download ONE page of ONE category and save the raw, untouched JSON
+    to a file so you can open it and see exactly what key names Daraz
+    is actually using right now (e.g. under mods.listItems[0]).
+    Use this whenever new columns are coming back empty.
+    """
+    import json
+
+    session = requests.Session()
+    print(f"Downloading a sample page from category '{category_name}' ...")
+    json_data = download_one_page(session, category_name, 1)
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(json_data, indent=2, ensure_ascii=False), encoding="utf-8")
+    print("Saved raw sample JSON to:", output_path)
+
+    product_list = pull_out_product_list(json_data)
+    if product_list:
+        print("\nKeys found on the first product item:")
+        for key in product_list[0].keys():
+            print(" -", key)
+    else:
+        print("No items found in mods.listItems for this sample — the JSON structure itself may have changed.")
+
 
 def run_scraper(how_many_rows_wanted, seconds_to_wait, max_pages, output_file_path):
     output_file_path.parent.mkdir(parents=True, exist_ok=True)
@@ -183,7 +242,17 @@ if __name__ == "__main__":
     parser.add_argument("--delay", type=float, default=1.0, help="seconds to wait between requests")
     parser.add_argument("--max-pages", type=int, default=50, help="max pages to try per category")
     parser.add_argument("--output", type=Path, default=Path("data/daraz_products.csv"))
+    parser.add_argument(
+        "--dump-sample",
+        metavar="CATEGORY",
+        help="don't scrape — just download 1 page from CATEGORY and save the raw JSON "
+             "to data/sample_<CATEGORY>.json so you can inspect the real field names",
+    )
     args = parser.parse_args()
+
+    if args.dump_sample:
+        dump_sample_json(args.dump_sample, Path(f"data/sample_{args.dump_sample}.json"))
+        raise SystemExit(0)
 
     if args.target < 1:
         parser.error("--target must be at least 1")
