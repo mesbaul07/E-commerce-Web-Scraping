@@ -234,7 +234,7 @@ def run_scraper(how_many_rows_wanted, seconds_to_wait, max_pages, output_file_pa
     print("\nDone! Saved", len(already_saved_links), "rows to", output_file_path)
 
 
-# PART 4: START HERE —-- read command-line options and run
+# PART 4: START HERE — read command-line options and run
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Scrape product listings from Daraz.com.bd")
@@ -265,4 +265,3 @@ if __name__ == "__main__":
         max_pages=args.max_pages,
         output_file_path=args.output,
     )
-
